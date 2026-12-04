@@ -1,0 +1,34 @@
+# One web service: the backend builds and serves the website too (same address, no CORS or proxy needed).
+services:
+  - type: web
+    name: nursing
+    runtime: python
+    plan: starter            # always-on: a sleeping service stops the site monitoring
+    buildCommand: pip install -r backend/requirements.txt && npm --prefix frontend ci && npm --prefix frontend run build
+    startCommand: cd backend && alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: NODE_VERSION
+        value: 22.16.0
+      - key: SANDBOX_ENABLED
+        value: "false"
+      - key: DATABASE_URL     # Neon direct (not -pooler) host, postgresql+psycopg://...?sslmode=require
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false

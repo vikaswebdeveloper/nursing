@@ -1,31 +1,28 @@
 # Nursing
 
 Watches your live sites, finds the cause when one breaks, fixes it, ships the fix, and emails you.
-Built from `NURSING_PROJECT_PROMPT.md` (behaviour, API, data) and `NURSING_DESIGN_PROMPT.md` (the frontend, word for word).
 
 ## Run it (Windows, PowerShell)
 
 ```powershell
-# 1. Settings (.env and backend\.env with random secrets; fill in GROQ_API_KEY / ANTHROPIC_API_KEY in .env)
+# 1. Backend setup
 cd backend
 python -m venv .venv ; .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-python -m app.cli init-env
 
-# 2. Database (PostgreSQL 17 in Docker, port 5434) and schema
-cd .. ; docker compose up -d db
-cd backend ; alembic upgrade head
+# 2. Settings: put your keys in .env (GROQ_API_KEY, SMTP_*, GITHUB_TOKEN) and the database in backend\.env:
+#    DATABASE_URL=postgresql+psycopg://USER:PASSWORD@HOST/DB?sslmode=require        (Neon: use the direct, non-pooled host)
+#    TEST_DATABASE_URL=postgresql+psycopg://USER:PASSWORD@HOST/DB_test?sslmode=require
+#    JWT_SECRET=<at least 32 random characters>
+alembic upgrade head
 python -m app.cli create-admin you@example.com --name "Your Name"
 
-# 3. Backend (http://localhost:8000, docs at /api/docs) - no AI key means demo mode
+# 3. Backend (http://localhost:8000, docs at /api/docs). No AI key means demo mode.
 uvicorn app.main:app --reload --port 8000
 
 # 4. Frontend (http://localhost:5173, proxies /api to the backend)
 cd ..\frontend ; npm install ; npm run dev
 ```
 
-Everything in Docker instead: `docker compose up -d --build` (site on http://localhost:8080; the sandbox
-for "Run tests" is off in Docker, use the local backend for that).
-
-Tests: `cd backend ; python -m pytest -q` (uses the `<db>_test` database).
-Load the data from Appendix A of the prompt: `python -m app.cli load-data ..\NURSING_PROJECT_PROMPT.md`, then `set-password` per account.
+Tests: `cd backend ; python -m pytest -q` (wipes the `TEST_DATABASE_URL` database, never point it at real data).
+"Run tests" on findings uses Docker for its sandbox; without Docker that button simply reports it is unavailable.

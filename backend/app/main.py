@@ -1,13 +1,16 @@
 import logging
+import os
+from pathlib import Path
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 
 from . import live, sandbox, scheduler
-from .config import settings
+from .config import BACKEND_DIR, settings
 from .database import SessionLocal
 from .models import FixReview, Scan, ScanStatus, Submission, TestRun, TestRunStatus
 from .routers import admin, auth, findings, repos, reviews, submissions, users
@@ -52,8 +55,48 @@ app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_me
                    allow_headers=["Authorization", "Content-Type", "X-Ingest-Token"])
 
 
+DIST = Path(os.environ.get("FRONTEND_DIST") or BACKEND_DIR.parent / "frontend" / "dist")
+SITE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+            "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
+            "frame-ancestors 'none'")
+NOT_PAGES = ("/health", "/openapi.json", "/api/")
+
+
+def _site_response(request) -> FileResponse | None:
+    """The built website (when frontend/dist exists): its files, or index.html for a page opened in the browser."""
+    if not (DIST / "index.html").is_file() or request.method not in ("GET", "HEAD"):
+        return None
+    path = request.url.path
+    if path.startswith("/api/"):
+        return None
+    f = (DIST / path.lstrip("/")).resolve()
+    immutable = False
+    if f.is_file() and DIST.resolve() in f.parents:
+        immutable = path.startswith("/assets/")
+    elif "text/html" in request.headers.get("accept", "") and not path.startswith(NOT_PAGES):
+        f = DIST / "index.html"
+    else:
+        return None
+    resp = FileResponse(f)
+    resp.headers["Content-Security-Policy"] = SITE_CSP
+    resp.headers["Cache-Control"] = "public, immutable, max-age=31536000" if immutable else "no-cache"
+    resp.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
+    return resp
+
+
 @app.middleware("http")
 async def security_headers(request, call_next):
+    site = _site_response(request)
+    if site is not None:
+        site.headers["X-Content-Type-Options"] = "nosniff"
+        site.headers["X-Frame-Options"] = "DENY"
+        site.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        return site
+    # One address for site and API: the website calls /api/..., the routes live at the root (like the dev proxy).
+    path = request.scope["path"]
+    if (DIST / "index.html").is_file() and path.startswith("/api/") and not path.startswith("/api/docs"):
+        request.scope["path"] = path[4:]
+        request.scope["raw_path"] = request.scope["path"].encode()
     resp = await call_next(request)
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
