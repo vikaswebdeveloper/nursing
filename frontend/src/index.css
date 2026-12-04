@@ -1,0 +1,550 @@
+@import "tailwindcss";
+
+/* Dark mode is switched by a "dark" class on <html> (set by the theme toggle). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+html {
+  color-scheme: light;
+  /* Project-wide base type scale. Tailwind's text/spacing are rem-based, so dropping the root to 15px
+     (from the 16px default) gives the whole app a consistent, slightly tighter size without touching
+     every component. 16px (=100%) restores the default; 87.5% = 14px is noticeably smaller. */
+  font-size: 93.75%;
+}
+html.dark {
+  color-scheme: dark;
+}
+
+body {
+  @apply bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100;
+  /* A clean, calm canvas - no coloured wash. */
+  background-color: #f6f8fb;
+}
+
+/* ---------- Dark "monitoring console" look ---------- */
+/* A deeper near-black base, kept clean (no coloured gradient). */
+html.dark body {
+  background-color: #070b16;
+}
+/* Cards/panels float a little above that base with a soft accent edge. */
+.dark .ring-slate-300,
+.dark .dark\:ring-slate-700 {
+  box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.02) inset;
+}
+
+/* ---------- Modern surface helpers (lightweight) ---------- */
+/* Gradient brand text - used for hero accents and headings. */
+.text-gradient {
+  background-image: linear-gradient(135deg, var(--color-teal-500), var(--color-emerald-500) 55%, var(--color-teal-400));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+/* A faint dot grid behind the hero, masked so it fades out toward the edges. */
+.dot-grid {
+  background-image: radial-gradient(currentColor 1px, transparent 1px);
+  background-size: 22px 22px;
+  color: rgb(100 116 139 / 0.18);
+  -webkit-mask-image: radial-gradient(60% 55% at 50% 40%, #000 30%, transparent 78%);
+  mask-image: radial-gradient(60% 55% at 50% 40%, #000 30%, transparent 78%);
+}
+.dark .dot-grid { color: rgb(148 163 184 / 0.14); }
+
+/* Fine film grain for atmospheric depth (no colour, very faint). Data-URI SVG noise, GPU-cheap. */
+.grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.035;
+}
+.dark .grain { opacity: 0.06; }
+
+/* Clip-mask reveal used by the scroll story (image/panel uncovers from the bottom). */
+.clip-reveal { clip-path: inset(0 0 100% 0); }
+.clip-reveal.is-open { clip-path: inset(0 0 0% 0); transition: clip-path 0.9s cubic-bezier(0.2, 0.7, 0.2, 1); }
+
+/* Live heartbeat, like a cardiac monitor: a dim trace is always fully drawn (so the line never
+   breaks), and a bright glowing head sweeps left -> right along it. The head is a soft gradient
+   window masked to the waveform, so it reads as a live scanning beam. */
+@keyframes ecg-sweep {
+  from { transform: translateX(-150px); }
+  to { transform: translateX(360px); }
+}
+.ecg-sweep {
+  animation: ecg-sweep 2.4s linear infinite;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ecg-sweep { animation: none; transform: translateX(120px); }
+}
+/* A soft "breathing" pulse for the live status dot. */
+@keyframes status-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(0.82); }
+}
+.status-pulse { animation: status-pulse 1.8s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .status-pulse { animation: none; }
+}
+
+/* Animated shimmer across brand gradient text. */
+.text-gradient {
+  background-size: 200% auto;
+  animation: text-shimmer 6s linear infinite;
+}
+@keyframes text-shimmer { to { background-position: 200% center; } }
+
+/* Scroll reveal: elements rise and fade in the first time they enter the viewport. */
+.reveal {
+  opacity: 0;
+  transform: translateY(22px);
+  transition: opacity 0.7s cubic-bezier(0.2, 0.7, 0.2, 1), transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+.reveal.is-visible { opacity: 1; transform: none; }
+
+/* Gentle floating for hero visuals. */
+@keyframes float-y { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+.float-y { animation: float-y 6s ease-in-out infinite; }
+
+/* Slowly drifting aurora blobs behind the hero. */
+@keyframes aurora {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  33% { transform: translate3d(6%, -5%, 0) scale(1.12); }
+  66% { transform: translate3d(-5%, 5%, 0) scale(0.94); }
+}
+.aurora { animation: aurora 20s ease-in-out infinite; }
+
+/* Animated gradient mesh for the hero background: large, very soft blobs that drift.
+   Big radii + gentle falloff + heavy blur keep it smooth with no visible seams. */
+.gradient-mesh {
+  background-image:
+    radial-gradient(70% 70% at 12% 8%, rgba(45, 212, 191, 0.22), transparent 78%),
+    radial-gradient(65% 65% at 88% 18%, rgba(16, 185, 129, 0.18), transparent 80%),
+    radial-gradient(75% 75% at 65% 95%, rgba(20, 184, 166, 0.16), transparent 80%);
+  background-size: 150% 150%;
+  filter: blur(70px);
+  animation: mesh-move 24s ease-in-out infinite;
+}
+.dark .gradient-mesh {
+  background-image:
+    radial-gradient(70% 70% at 12% 8%, rgba(45, 212, 191, 0.20), transparent 78%),
+    radial-gradient(65% 65% at 88% 18%, rgba(16, 185, 129, 0.15), transparent 80%),
+    radial-gradient(75% 75% at 65% 95%, rgba(20, 184, 166, 0.13), transparent 80%);
+}
+@keyframes mesh-move {
+  0%, 100% { background-position: 0% 0%, 100% 0%, 50% 100%; }
+  50% { background-position: 20% 18%, 80% 10%, 45% 85%; }
+}
+
+/* Word-by-word headline reveal: each word rises into place, staggered by --wi. */
+@keyframes word-rise {
+  from { opacity: 0; transform: translateY(0.5em); }
+  to { opacity: 1; transform: none; }
+}
+.word {
+  display: inline-block;
+  margin-right: 0.26em;
+  animation: word-rise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  animation-delay: calc(var(--wi, 0) * 70ms);
+}
+
+/* Navbar entrance: the floating bar drops in once on load. */
+@keyframes nav-drop {
+  from { opacity: 0; transform: translateY(-120%); }
+  to { opacity: 1; transform: none; }
+}
+.nav-float { animation: nav-drop 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+
+/* Animated underline for top-level nav links (grows from the left on hover). */
+.navlink { position: relative; }
+.navlink::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 5px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--color-teal-500), var(--color-emerald-500));
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.navlink:hover::after { transform: scaleX(1); }
+
+/* Liquid fill: a lighter wave rises through the button on hover. */
+.btn-liquid { position: relative; z-index: 0; overflow: hidden; }
+.btn-liquid::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(to top, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0));
+  transform: translateY(101%);
+  transition: transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.btn-liquid:hover::before { transform: translateY(0); }
+
+@media (prefers-reduced-motion: reduce) {
+  .text-gradient, .float-y, .aurora, .gradient-mesh, .word { animation: none; }
+  .btn-liquid::before { transition: none; }
+  .reveal { opacity: 1; transform: none; transition: none; }
+}
+
+/* Pointer cursor on everything clickable (Tailwind's reset gives buttons the default arrow). */
+@layer base {
+  a[href],
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="switch"],
+  summary,
+  select:not(:disabled),
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  input[type="file"]:not(:disabled) {
+    cursor: pointer;
+  }
+  button:disabled,
+  select:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+}
+
+/* ---------- Scrollbars (follow the theme) ---------- */
+:root {
+  --sb-track: var(--color-slate-50); /* same as the page background */
+  --sb-thumb: var(--color-slate-300);
+  --sb-thumb-hover: var(--color-teal-400);
+  --sb-thumb-active: var(--color-teal-500);
+}
+.dark {
+  --sb-track: var(--color-slate-950);
+  --sb-thumb: var(--color-slate-700);
+  --sb-thumb-hover: var(--color-teal-500);
+  --sb-thumb-active: var(--color-teal-400);
+}
+/* Code panels (agent log, diffs, test output, code blocks): light in light mode, dark in dark mode. */
+.scroll-dark {
+  --sb-track: transparent;
+  --sb-thumb: var(--color-slate-300);
+  --sb-thumb-hover: var(--color-teal-400);
+  --sb-thumb-active: var(--color-teal-500);
+}
+.dark .scroll-dark {
+  --sb-thumb: var(--color-slate-600);
+  --sb-thumb-active: var(--color-teal-300);
+}
+
+/* Chrome, Edge, Safari: a rounded thumb floating inside the track. */
+::-webkit-scrollbar {
+  width: 14px;
+  height: 14px;
+}
+::-webkit-scrollbar-track {
+  background: var(--sb-track);
+}
+::-webkit-scrollbar-thumb {
+  min-height: 48px;
+  border: 4px solid transparent; /* the gap around the thumb */
+  border-radius: 9999px;
+  background-color: var(--sb-thumb);
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  border-width: 3px; /* grows slightly under the pointer */
+  background-color: var(--sb-thumb-hover);
+}
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--sb-thumb-active);
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+/* Scroll areas inside the page are slimmer and sit on their own background. */
+body *::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+body *::-webkit-scrollbar-track {
+  background: transparent;
+}
+body *::-webkit-scrollbar-thumb {
+  min-height: 32px;
+  border-width: 3px;
+}
+body *::-webkit-scrollbar-thumb:hover {
+  border-width: 2px;
+}
+
+/* Firefox: colours only (it doesn't support custom shapes). */
+@supports not selector(::-webkit-scrollbar) {
+  html {
+    scrollbar-color: var(--sb-thumb) var(--sb-track);
+  }
+  body * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--sb-thumb) transparent;
+  }
+}
+
+/* ---------- Logo animation ---------- */
+@keyframes logo-wiggle {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-14deg); }
+  75% { transform: rotate(14deg); }
+}
+/* Click: a "lub-dub" heartbeat, fitting the Nursing name, with a quick accent glow pulse. */
+@keyframes logo-beat {
+  0% { transform: scale(1); }
+  14% { transform: scale(1.28); }
+  28% { transform: scale(0.94); }
+  42% { transform: scale(1.2); }
+  60% { transform: scale(0.98); }
+  100% { transform: scale(1); }
+}
+@keyframes logo-beat-glow {
+  0%, 100% { box-shadow: 0 0 14px -3px rgba(13,148,136,0.8); }
+  30% { box-shadow: 0 0 22px 2px rgba(16,185,129,0.95); }
+}
+.logo-mark {
+  transition: transform 200ms ease;
+}
+.logo:hover .logo-mark {
+  animation: logo-wiggle 450ms ease-in-out;
+}
+.logo.is-beating .logo-mark {
+  animation: logo-beat 760ms cubic-bezier(0.34, 1.56, 0.64, 1), logo-beat-glow 760ms ease-in-out;
+}
+.logo:active .logo-mark {
+  transform: scale(0.9);
+}
+
+/* ---------- Theme toggle (day/night) ---------- */
+.theme-toggle {
+  transition: background-color 500ms ease, color 500ms ease, box-shadow 500ms ease, transform 150ms ease;
+}
+.theme-toggle[data-theme="light"] {
+  @apply bg-amber-50 text-amber-500 ring-amber-200 hover:bg-amber-100;
+}
+.theme-toggle[data-theme="dark"] {
+  @apply bg-teal-950 text-teal-200 ring-teal-800 hover:bg-teal-900;
+}
+.theme-toggle[data-theme="light"]:hover {
+  box-shadow: 0 0 0 4px rgb(251 191 36 / 0.18), 0 0 14px rgb(251 191 36 / 0.45);
+}
+.theme-toggle[data-theme="dark"]:hover {
+  box-shadow: 0 0 0 4px rgb(129 140 248 / 0.15), 0 0 14px rgb(129 140 248 / 0.35);
+}
+.theme-toggle:active {
+  transform: scale(0.9);
+}
+
+/* All parts of the icon pivot around its centre. */
+.tt-icon, .tt-core, .tt-rays, .tt-star {
+  transform-box: view-box;
+  transform-origin: 12px 12px;
+}
+.tt-icon {
+  transition: transform 500ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+/* Sun: small core + rays */
+.tt-core {
+  transition: transform 500ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.tt-rays {
+  transition: transform 500ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 300ms ease;
+}
+.tt-shadow {
+  transition: transform 500ms cubic-bezier(0.65, 0, 0.35, 1);
+}
+.tt-star {
+  opacity: 0;
+  transform: scale(0);
+  transition: transform 400ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 300ms ease;
+}
+.tt-star-1 { transform-origin: 19px 4.5px; }
+.tt-star-2 { transform-origin: 21.5px 9.7px; }
+
+/* Moon: bigger core, rays retract and spin away, shadow slides in to make the crescent, stars appear. */
+.theme-toggle[data-theme="dark"] .tt-core {
+  transform: scale(1.75);
+}
+.theme-toggle[data-theme="dark"] .tt-rays {
+  transform: rotate(90deg) scale(0.3);
+  opacity: 0;
+}
+.theme-toggle[data-theme="dark"] .tt-shadow {
+  transform: translate(-10px, 1px);
+}
+.theme-toggle[data-theme="dark"] .tt-star {
+  opacity: 1;
+  transform: scale(1);
+}
+.theme-toggle[data-theme="dark"] .tt-star-2 {
+  transition-delay: 120ms;
+}
+
+/* Day mode: the sun's rays turn slowly (one turn every 12s) only while hovered.
+   The spin is paused, not removed, so the rays stay where they stopped instead of snapping back. */
+@keyframes tt-sun-spin {
+  to { transform: rotate(360deg); }
+}
+.theme-toggle[data-theme="light"] .tt-rays {
+  animation: tt-sun-spin 12s linear infinite paused;
+}
+.theme-toggle[data-theme="light"]:hover .tt-rays {
+  animation-play-state: running;
+}
+/* Hover: the sun grows a little; the moon tilts and the stars twinkle. */
+.theme-toggle[data-theme="light"]:hover .tt-icon {
+  transform: scale(1.12);
+}
+.theme-toggle[data-theme="dark"]:hover .tt-icon {
+  transform: rotate(-18deg);
+}
+@keyframes tt-twinkle {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.6); }
+}
+.theme-toggle[data-theme="dark"]:hover .tt-star-1 {
+  animation: tt-twinkle 900ms ease-in-out infinite;
+}
+.theme-toggle[data-theme="dark"]:hover .tt-star-2 {
+  animation: tt-twinkle 900ms ease-in-out 300ms infinite;
+}
+
+/* Click: the whole icon does a quick spin while it morphs. */
+@keyframes tt-spin {
+  from { transform: rotate(-120deg) scale(0.7); }
+  to { transform: rotate(0deg) scale(1); }
+}
+.theme-toggle.is-switching .tt-icon {
+  animation: tt-spin 550ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* Page-wide switch: a circle grows from the button (View Transitions API)... */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+/* ...or, in browsers without it, colours fade smoothly. */
+.theme-fade,
+.theme-fade *,
+.theme-fade *::before,
+.theme-fade *::after {
+  transition: background-color 400ms ease, border-color 400ms ease, color 400ms ease, fill 400ms ease !important;
+}
+
+/* ---------- Password eye ---------- */
+.pw-eye svg {
+  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.pw-eye:hover svg {
+  transform: scale(1.15);
+}
+.pw-eye:active svg {
+  transform: scale(0.85);
+}
+/* The pupil looks around a little on hover. */
+.pw-pupil {
+  transition: transform 250ms ease;
+  transform-origin: 12px 12px;
+}
+.pw-eye:hover .pw-pupil {
+  transform: translateX(1.2px) scale(1.1);
+}
+/* Slash across the eye: hidden (retracted) by default, drawn in when the password is shown. */
+.pw-slash {
+  stroke-dasharray: 25;
+  stroke-dashoffset: 25;
+  transition: stroke-dashoffset 320ms cubic-bezier(0.65, 0, 0.35, 1) 90ms;
+}
+.pw-eye[aria-pressed="true"] .pw-slash {
+  stroke-dashoffset: 0;
+}
+/* Blink: the eye closes and opens when clicked. */
+@keyframes pw-blink {
+  0%, 100% { transform: scaleY(1); }
+  45% { transform: scaleY(0.1); }
+}
+.pw-eye-shape {
+  transform-origin: 12px 12px;
+}
+.pw-eye.is-blinking .pw-eye-shape {
+  animation: pw-blink 280ms ease-in-out;
+}
+/* Revealed/hidden text fades in instead of switching instantly. */
+@keyframes pw-reveal {
+  from { opacity: 0.25; filter: blur(2px); }
+  to { opacity: 1; filter: blur(0); }
+}
+.pw-reveal {
+  animation: pw-reveal 280ms ease-out;
+}
+
+/* ---------- Dropdown menus ---------- */
+@keyframes menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.menu-enter {
+  animation: menu-in 120ms ease-out;
+  transform-origin: top;
+}
+
+/* ---------- Printing (reports) ---------- */
+/* Always print light, whatever the theme, and keep the page plain. */
+@media print {
+  html, html.dark { color-scheme: light; }
+  body { background: white !important; color: black !important; }
+  main { max-width: none !important; padding: 0 !important; }
+}
+
+/* Respect "reduce motion" accessibility settings. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important; /* stops endless ones (spinning sun, twinkling stars) */
+    transition-duration: 1ms !important;
+  }
+}
+
+/* Page change: the new page fades in and rises a little. "backwards" (not "both") so no transform is left
+   behind afterwards, which would break position: fixed/sticky inside the page. */
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.page-enter {
+  animation: page-in 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-enter { animation: none; }
+}
+
+/* The navbar switching between visitor, home page and app links: the links slide in from the left, one after
+   another. Plays only when the navbar changes, not on every page. */
+@keyframes nav-swap-in {
+  from { opacity: 0; transform: translateX(-10px); }
+  to { opacity: 1; transform: none; }
+}
+.nav-swap > * {
+  animation: nav-swap-in 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+.nav-swap > :nth-child(2) { animation-delay: 40ms; }
+.nav-swap > :nth-child(3) { animation-delay: 80ms; }
+.nav-swap > :nth-child(4) { animation-delay: 120ms; }
+.nav-swap > :nth-child(5) { animation-delay: 160ms; }
+.nav-swap > :nth-child(n + 6) { animation-delay: 200ms; }
+@media (prefers-reduced-motion: reduce) {
+  .nav-swap > * { animation: none; }
+}
+
+/* The row a link points at (/repos#repo-12): briefly highlighted so it's easy to spot. */
+@keyframes target-flash {
+  from { background-color: rgb(45 212 191 / 0.18); }
+  to { background-color: transparent; }
+}
+.target-flash {
+  animation: target-flash 2.4s ease-out;
+}

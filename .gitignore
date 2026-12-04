@@ -1,0 +1,11 @@
+.env
+backend/.env
+backend/.venv/
+__pycache__/
+*.pyc
+node_modules/
+frontend/dist/
+backup/
+.pytest_cache/
+NURSING_PROJECT_PROMPT.md
+NURSING_DESIGN_PROMPT.md
