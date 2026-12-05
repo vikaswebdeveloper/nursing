@@ -94,6 +94,13 @@ def _since(target: MaintenanceTarget, kind: str, after: MaintenanceEvent | None)
     return [e for e in target.events if e.kind == kind and (after is None or e.id > after.id)]
 
 
+def _reported_by_site(target: MaintenanceTarget) -> bool:
+    """Was the current incident started by error reports from the site itself (not by a failed HTTP check)?"""
+    fx = _latest_fix(target)
+    before = [e for e in _events(target, "check_failed") if fx is None or e.id < fx.id][-DOWN_THRESHOLD:]
+    return any("reported by the site" in e.message for e in before)
+
+
 def owner_login(db: Session) -> str | None:
     t = github_settings.token(db)
     if not t:
@@ -145,6 +152,12 @@ def check(db: Session, target: MaintenanceTarget, manual: bool = False) -> None:
     if ok:
         target.fail_streak = 0
         target.last_ok_at = _now()
+        if target.status == "fixing" and _reported_by_site(target) and not _since(target, "merged", _latest_fix(target)):
+            # The error came from the site's own report (the page still answers HTTP 200), so a passing check proves
+            # nothing: keep working on the fix until it has been merged.
+            db.commit()
+            advance(db, target)
+            return
         if target.status in ("fixing", "down", "error", "fixed"):
             fixed = bool(_since(target, "merged", _latest_fix(target)))
             target.status = "recovered"
