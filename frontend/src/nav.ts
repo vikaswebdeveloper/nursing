@@ -3,6 +3,7 @@ import type { MenuItem } from './components/Dropdown'
 
 export const SCANNING: MenuItem[] = [
   { to: '/maintenance', label: 'Monitoring', description: 'Watch your sites and auto-fix them on error' },
+  { to: '/scans', label: 'Scans', description: 'Every scan and what the agents did' },
   { to: '/dashboard', label: 'Dashboard', description: 'Your sites and their health at a glance' },
 ]
 

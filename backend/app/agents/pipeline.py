@@ -101,12 +101,20 @@ def run_scan(scan_id: int, resume: bool = False) -> None:
             confirmed = [CandidateFinding.from_dict(d) for d in checkpoint.get("confirmed", [])]
             upto = checkpoint.get("verified_upto", 0)
         else:
-            found, leads = scanners.scan(ws.root, logf)
-            for role in ("bug", "security"):
+            if focus:  # an incident scan: the site is failing now, so read only the code on the failing path
+                logf("Incident scan: looking for the bug that caused the error, not auditing the whole repository.")
+                found, leads, roles = [], [], ("bug",)
+            else:
+                found, leads = scanners.scan(ws.root, logf)
+                roles = ("bug", "security")
+            for role in roles:
                 logf(f"{hunters.ROLES[role][0]} is reading the code...")
                 res, inc = hunters.hunt(role, ws, priority, leads, focus, logf)
                 found += res
                 incomplete = incomplete or inc
+            if focus and incomplete and not found:
+                raise WorkspaceError("The Bug Hunter could not run, so the cause of the error was not found. "
+                                     "Check its Groq key and usage limit (see the log above), then use Check now.")
             candidates = dedupe(found)
             confirmed, upto = [], 0
             _checkpoint(scan_id, candidates, confirmed, upto)
