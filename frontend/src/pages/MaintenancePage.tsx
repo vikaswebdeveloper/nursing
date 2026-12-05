@@ -218,6 +218,14 @@ function TargetCard({ target, onChange }: { target: MaintenanceTarget; onChange:
   const [open, setOpen] = useState(false)
   const [logs, setLogs] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [editRepo, setEditRepo] = useState(false)
+  const [dName, setDName] = useState(target.name)
+  const [dUrl, setDUrl] = useState(target.url)
+  const [dEvery, setDEvery] = useState(String(target.interval_minutes))
+  const [dEmail, setDEmail] = useState(target.notify_email ?? '')
+  const [repoUrl, setRepoUrl] = useState(target.repo_url)
+  const [repoBranch, setRepoBranch] = useState(target.repo_branch ?? '')
+  const [repoErr, setRepoErr] = useState('')
   const s = STATUS[target.status] ?? STATUS.pending
   const active = ['down', 'fixing', 'fixed', 'error'].includes(target.status)
   const act = async (fn: () => Promise<unknown>) => {
@@ -235,11 +243,15 @@ function TargetCard({ target, onChange }: { target: MaintenanceTarget; onChange:
           </div>
           <a href={safeHref(target.url)} target="_blank" rel="noreferrer" className="block truncate text-sm text-slate-600 hover:underline dark:text-slate-300">{target.url} ↗</a>
           <div className="truncate text-xs text-slate-500 dark:text-slate-400">
-            {target.repo_url} · checked every {target.interval_minutes} min{target.last_check_at && ` · last check ${formatDate(target.last_check_at)}`}
+            {target.repo_url}{target.repo_branch ? ` (${target.repo_branch})` : ''}
+          </div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">
+            Checked every {target.interval_minutes} min{target.last_check_at && ` · last check ${formatDate(target.last_check_at)}`}
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button variant="secondary" disabled={busy} onClick={() => act(() => api.checkMaintenance(target.id))}>Check now</Button>
+          <Button variant="secondary" onClick={() => setEditRepo(!editRepo)}>Change details</Button>
           <Button variant="secondary" onClick={() => setLogs(!logs)}>{logs ? 'Hide log setup' : 'Send logs'}</Button>
           <Button variant="secondary" onClick={() => setOpen(!open)}>{open ? 'Hide history' : `History (${target.event_count})`}</Button>
           <button type="button" disabled={busy} onClick={() => { if (confirm(`Stop watching ${target.name || target.url}?`)) act(() => api.deleteMaintenance(target.id)) }} className="rounded-md bg-red-50 px-2.5 py-1.5 text-sm font-medium text-red-600 ring-1 ring-red-200 transition hover:bg-red-100 dark:bg-red-500/10 dark:text-red-400 dark:ring-red-500/30 dark:hover:bg-red-500/20">
@@ -247,6 +259,47 @@ function TargetCard({ target, onChange }: { target: MaintenanceTarget; onChange:
           </button>
         </div>
       </div>
+
+      {editRepo && (
+        <form
+          className="space-y-3 rounded-2xl bg-slate-50 p-5 ring-1 ring-slate-200 dark:bg-slate-800/40 dark:ring-slate-700"
+          onSubmit={async (e) => {
+            e.preventDefault()
+            setRepoErr('')
+            setBusy(true)
+            try {
+              await api.updateMaintenance(target.id, {
+                name: dName.trim(), url: dUrl.trim(), interval_minutes: Number(dEvery) || target.interval_minutes,
+                repo_url: repoUrl.trim(), repo_branch: repoBranch.trim(),
+                ...(dEmail.trim() ? { notify_email: dEmail.trim() } : { clear_notify_email: true }),
+              })
+              setEditRepo(false)
+              onChange()
+            } catch (err) {
+              setRepoErr(err instanceof Error ? err.message : 'Could not change the repository')
+            } finally {
+              setBusy(false)
+            }
+          }}
+        >
+          <h4 className="text-sm font-semibold text-slate-900 dark:text-white">Change details</h4>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div><Label>Name</Label><Input value={dName} onChange={(e) => setDName(e.target.value)} required /></div>
+            <div><Label>Site address</Label><Input value={dUrl} onChange={(e) => setDUrl(e.target.value)} placeholder="https://example.com" required /></div>
+            <div><Label>Check every (minutes)</Label><Input type="number" min={1} max={1440} value={dEvery} onChange={(e) => setDEvery(e.target.value)} required /></div>
+            <div><Label>Alert email (empty = your account email)</Label><Input type="email" value={dEmail} onChange={(e) => setDEmail(e.target.value)} /></div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
+            <div><Label>Repository URL</Label><Input value={repoUrl} onChange={(e) => setRepoUrl(e.target.value)} placeholder="https://github.com/owner/repo" required /></div>
+            <div><Label>Branch (empty = default)</Label><Input value={repoBranch} onChange={(e) => setRepoBranch(e.target.value)} placeholder="main" /></div>
+          </div>
+          <ErrorBox message={repoErr || null} />
+          <div className="flex gap-2">
+            <Button type="submit" disabled={busy}>Save</Button>
+            <Button type="button" variant="secondary" onClick={() => setEditRepo(false)}>Cancel</Button>
+          </div>
+        </form>
+      )}
 
       {active && (
         <section className="rounded-2xl bg-white p-5 ring-1 ring-slate-200 dark:bg-slate-900/40 dark:ring-slate-700">

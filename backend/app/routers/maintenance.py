@@ -63,10 +63,36 @@ def patch_target(tid: int, body: TargetPatch, admin: User = Depends(require_admi
         t.enabled = body.enabled
         activity.record(db, admin, "target_enabled" if body.enabled else "target_disabled",
                         f"{'Resumed' if body.enabled else 'Paused'} watching {t.name}", "target", t.id)
+    if body.name is not None:
+        if not body.name.strip():
+            raise HTTPException(400, "The name cannot be empty")
+        t.name = body.name.strip()
+    if body.url is not None and body.url.strip() != t.url:
+        t.url = _site_url(body.url)
+        t.status, t.fail_streak = "pending", 0  # a new address: start again with a fresh first check
+        activity.record(db, admin, "target_url_changed", f"{t.name} now watches {t.url}", "target", t.id)
     for f in ("auto_merge", "verify_preview", "rollback_on_failure", "interval_minutes"):
         v = getattr(body, f)
         if v is not None:
             setattr(t, f, v)
+    if body.repo_url is not None or body.repo_branch is not None:
+        try:
+            repo_url = check_url(body.repo_url) if body.repo_url is not None else t.repository.url
+        except UnsafeURL as e:
+            raise HTTPException(400, str(e))
+        branch = ((body.repo_branch if body.repo_branch is not None else t.repository.branch) or "").strip() or None
+        if any(c.isspace() for c in (branch or "")):
+            raise HTTPException(400, "A branch name cannot contain spaces")
+        repo = next((r for r in db.scalars(select(Repository)) if normalise(r.url) == normalise(repo_url) and (r.branch or None) == branch), None)
+        if not repo:
+            repo = Repository(owner_id=admin.id, name=repo_name(repo_url), url=repo_url, branch=branch)
+            db.add(repo)
+            db.flush()
+        if repo.id != t.repository_id:
+            t.repository_id = repo.id
+            db.flush()
+            db.expire(t, ["repository"])
+            activity.record(db, admin, "target_repo_changed", f"{t.name} now uses {repo.name}" + (f" ({branch})" if branch else ""), "target", t.id)
     if body.clear_notify_email:
         t.notify_email = None
     elif body.notify_email is not None:

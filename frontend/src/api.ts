@@ -287,6 +287,7 @@ export interface MaintenanceTarget {
   url: string
   repository_id: number
   repo_url: string
+  repo_branch: string | null
   enabled: boolean
   auto_merge: boolean
   verify_preview: boolean
@@ -517,7 +518,7 @@ export const api = {
   getMaintenance: (id: number) => request<MaintenanceDetail>('GET', `/maintenance/${id}`),
   addMaintenance: (body: { url: string; repo_url: string; name: string; interval_minutes: number; auto_merge: boolean; verify_preview: boolean; rollback_on_failure: boolean; notify_email?: string | null }) =>
     request<MaintenanceTarget>('POST', '/maintenance', body),
-  updateMaintenance: (id: number, body: { enabled?: boolean; auto_merge?: boolean; verify_preview?: boolean; rollback_on_failure?: boolean; interval_minutes?: number; notify_email?: string | null; clear_notify_email?: boolean }) =>
+  updateMaintenance: (id: number, body: { enabled?: boolean; auto_merge?: boolean; verify_preview?: boolean; rollback_on_failure?: boolean; interval_minutes?: number; notify_email?: string | null; clear_notify_email?: boolean; repo_url?: string; repo_branch?: string; name?: string; url?: string }) =>
     request<MaintenanceTarget>('PATCH', `/maintenance/${id}`, body),
   deleteMaintenance: (id: number) => request<void>('DELETE', `/maintenance/${id}`),
   checkMaintenance: (id: number) => request<MaintenanceDetail>('POST', `/maintenance/${id}/check`),

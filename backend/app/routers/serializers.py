@@ -153,7 +153,7 @@ def submission_out(s: Submission, viewer: User | None = None) -> dict:
 
 def target_out(t: MaintenanceTarget) -> dict:
     m = maintenance.compute_metrics(t)
-    return {"id": t.id, "name": t.name, "url": t.url, "repository_id": t.repository_id, "repo_url": t.repository.url,
+    return {"id": t.id, "name": t.name, "url": t.url, "repository_id": t.repository_id, "repo_url": t.repository.url, "repo_branch": t.repository.branch,
             "enabled": t.enabled, "auto_merge": t.auto_merge, "verify_preview": t.verify_preview,
             "rollback_on_failure": t.rollback_on_failure, "interval_minutes": t.interval_minutes, **m,
             "status": t.status, "last_check_at": t.last_check_at, "last_ok_at": t.last_ok_at,

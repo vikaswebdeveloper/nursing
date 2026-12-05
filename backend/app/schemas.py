@@ -116,6 +116,10 @@ class TargetPatch(BaseModel):
     interval_minutes: int | None = Field(None, ge=1, le=1440)
     notify_email: str | None = None
     clear_notify_email: bool = False
+    name: str | None = Field(None, max_length=200)
+    url: str | None = None
+    repo_url: str | None = None
+    repo_branch: str | None = Field(None, max_length=200)  # empty = the repository's default branch
 
 
 class LogIn(BaseModel):
