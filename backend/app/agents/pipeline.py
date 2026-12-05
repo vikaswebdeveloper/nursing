@@ -60,8 +60,18 @@ def _save(db: Session, scan: Scan, cands: list[CandidateFinding]) -> None:
     known_findings.link_repeats(db, scan)
 
 
-def run_scan(scan_id: int, resume: bool = False) -> None:
-    """Run a whole scan. Resumes from the scan's checkpoint after a failure."""
+def complete(scan_id: int) -> None:
+    """Mark a scan finished (used when its follow-up work ran after the analysis)."""
+    with SessionLocal() as db:
+        scan = db.get(Scan, scan_id)
+        if scan and scan.status == ScanStatus.running.value:
+            scan.status, scan.finished_at = ScanStatus.completed.value, datetime.now(timezone.utc)
+            db.commit()
+
+
+def run_scan(scan_id: int, resume: bool = False, defer_complete: bool = False) -> None:
+    """Run a whole scan. Resumes from the scan's checkpoint after a failure. With defer_complete the scan stays
+    'running' after the analysis, so the work that follows (fix, tests, pull request) is part of the same scan."""
     logf = Logger(scan_id)
     ws: Workspace | None = None
     with SessionLocal() as db:
@@ -83,7 +93,9 @@ def run_scan(scan_id: int, resume: bool = False) -> None:
             with SessionLocal() as db:
                 scan = db.get(Scan, scan_id)
                 _save(db, scan, list(demo.DEMO_FINDINGS))
-                scan.status, scan.finished_at, scan.checkpoint = ScanStatus.completed.value, datetime.now(timezone.utc), None
+                scan.checkpoint = None
+                if not defer_complete:
+                    scan.status, scan.finished_at = ScanStatus.completed.value, datetime.now(timezone.utc)
                 db.commit()
             logf(f"Done: {len(demo.DEMO_FINDINGS)} sample findings.")
             return
@@ -126,7 +138,9 @@ def run_scan(scan_id: int, resume: bool = False) -> None:
         with SessionLocal() as db:
             scan = db.get(Scan, scan_id)
             _save(db, scan, confirmed)
-            scan.status, scan.finished_at, scan.checkpoint = ScanStatus.completed.value, datetime.now(timezone.utc), None
+            scan.checkpoint = None
+            if not defer_complete:
+                scan.status, scan.finished_at = ScanStatus.completed.value, datetime.now(timezone.utc)
             scan.error = None
             scan.warning = ("Analysis incomplete: an AI agent could not finish, so this scan may have missed problems."
                             if incomplete else None)

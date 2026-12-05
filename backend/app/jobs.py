@@ -39,7 +39,7 @@ def start_scan(scan_id: int, auto: bool = False, resume: bool = False) -> None:
 
 def _scan_job(scan_id: int, auto: bool, resume: bool) -> None:
     try:
-        pipeline.run_scan(scan_id, resume=resume)
+        pipeline.run_scan(scan_id, resume=resume, defer_complete=auto)
     except Exception:
         with SessionLocal() as db:
             scan = db.get(Scan, scan_id)
@@ -48,11 +48,14 @@ def _scan_job(scan_id: int, auto: bool, resume: bool) -> None:
             return
         pipeline.Logger(scan_id)("Retrying once from the checkpoint...")
         try:
-            pipeline.run_scan(scan_id, resume=True)
+            pipeline.run_scan(scan_id, resume=True, defer_complete=auto)
         except Exception:
             return
     if auto:
-        _auto_followup(scan_id)
+        try:
+            _auto_followup(scan_id)
+        finally:
+            pipeline.complete(scan_id)  # only now is the whole job (analysis, fix, tests, pull request) finished
 
 
 def start_fix(finding_id: int, feedback: str | None = None, base_version: int | None = None) -> None:
@@ -88,7 +91,7 @@ def _auto_followup(scan_id: int) -> None:
     logf = pipeline.Logger(scan_id)
     with SessionLocal() as db:
         scan = db.get(Scan, scan_id)
-        if scan.status != ScanStatus.completed.value:
+        if scan.status != ScanStatus.running.value:
             return
         ids = [f.id for f in scan.findings if not f.dismissed_at]
         admin_run = scan.requested_by is not None and scan.requested_by.role == Role.admin.value
@@ -99,6 +102,7 @@ def _auto_followup(scan_id: int) -> None:
     can_test = sandbox.available()
     for fid in ids:
         try:
+            logf(f"Auto step 1: writing the fix for finding #{fid}...")
             fixes.generate_fix(fid)
             with SessionLocal() as db:
                 f = db.get(Finding, fid)
@@ -106,6 +110,7 @@ def _auto_followup(scan_id: int) -> None:
                     logf(f"Auto: no fix produced for finding #{fid}.")
                     continue
                 n = f.fix_versions[-1].number
+            logf(f"Auto step 2: writing the regression tests for finding #{fid}...")
             fixes.add_test(fid, n)
             with SessionLocal() as db:
                 f = db.get(Finding, fid)
@@ -113,6 +118,7 @@ def _auto_followup(scan_id: int) -> None:
                 vid = v.id
             test_status, test_summary = "", ""
             if can_test and not scan.demo:
+                logf(f"Auto step 3: running the tests in the sandbox for finding #{fid}...")
                 run_id = new_test_run(fid, vid, admin_id)
                 with _sandbox_lock:
                     sandbox.run_tests(run_id)
@@ -124,6 +130,7 @@ def _auto_followup(scan_id: int) -> None:
                     continue
             logf(f"Auto: fix and tests ready for finding #{fid}.")
             if can_send and not scan.demo:
+                logf(f"Auto step 4: pushing the fix and opening the pull request for finding #{fid}...")
                 _auto_send(fid, vid, admin_id, test_summary, logf)
         except Exception as e:  # one finding failing must not stop the rest
             log.warning("auto follow-up for finding %s failed", fid, exc_info=True)

@@ -41,12 +41,14 @@ export function appLinks(isAdmin: boolean): MenuItem[] {
     return [
       { to: '/dashboard', label: 'Dashboard' },
       { to: '/maintenance', label: 'Monitoring' },
+      { to: '/scans', label: 'Scans' },
       { to: '/users', label: 'Users' },
       { to: '/usage', label: 'AI usage' },
       { to: '/activity', label: 'Activity' },
     ]
   return [
     { to: '/dashboard', label: 'Dashboard' },
+    { to: '/scans', label: 'Scans' },
     { to: '/reviews', label: 'My fixes' },
     { to: '/docs', label: 'How it works' },
   ]

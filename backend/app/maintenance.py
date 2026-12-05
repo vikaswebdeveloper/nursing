@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from . import activity, blast_radius, github_settings, jobs, notifications, publisher, triage
 from .github_client import GitHub, GitHubError, parse_repo_url
-from .models import Finding, MaintenanceEvent, MaintenanceTarget, Scan, ScanStatus, Submission, User
+from .models import Finding, MaintenanceEvent, MaintenanceTarget, Scan, ScanStatus, Submission, TestRun, TestRunStatus, User
 
 log = logging.getLogger(__name__)
 
@@ -92,6 +92,12 @@ def _latest_fix(target: MaintenanceTarget) -> MaintenanceEvent | None:
 
 def _since(target: MaintenanceTarget, kind: str, after: MaintenanceEvent | None) -> list[MaintenanceEvent]:
     return [e for e in target.events if e.kind == kind and (after is None or e.id > after.id)]
+
+
+def repo_busy(db: Session, repository_id: int) -> bool:
+    """Is a scan (with its fix and tests) already running on this repository?"""
+    return db.scalar(select(Scan.id).where(Scan.repository_id == repository_id,
+                                           Scan.status.in_([ScanStatus.queued.value, ScanStatus.running.value])).limit(1)) is not None
 
 
 def _reported_by_site(target: MaintenanceTarget) -> bool:
@@ -210,6 +216,9 @@ def start_incident(db: Session, target: MaintenanceTarget, detail: str) -> None:
         add_event(db, target, "awaiting_owner", "This cannot be fixed by changing code. Waiting for you.",
                   mail="needs_owner", mail_detail=result["reason"])
         return
+    if repo_busy(db, target.repository_id):
+        db.commit()  # one scan per repository at a time: try again on the next check
+        return
     owner = db.get(User, target.owner_id)
     scan = Scan(repository_id=target.repository_id, auto=True, requested_by_id=owner.id if owner else None,
                 focus=reason[:6000], status=ScanStatus.queued.value)
@@ -259,6 +268,10 @@ def advance(db: Session, target: MaintenanceTarget) -> None:
             db.commit()
         return
     sub = subs[0]
+    if db.scalar(select(TestRun.id).join(Finding, TestRun.finding_id == Finding.id).where(
+            Finding.scan_id == scan.id, TestRun.status.in_([TestRunStatus.queued.value, TestRunStatus.running.value])).limit(1)) is not None:
+        db.commit()  # the tests are still running: nothing is merged until they have finished
+        return
     if not any(e.pr_url == sub.pr_url and e.kind == "pr_opened" for e in target.events):
         add_event(db, target, "pr_opened", f"Fix opened: {sub.pr_title or 'pull request #' + str(sub.pr_number)}",
                   scan_id=scan.id, pr_url=sub.pr_url, mail="fix_opened", mail_detail="A fix was written and tested, and a pull request was opened.")

@@ -59,6 +59,8 @@ def repo_scans(repo_id: int, user: User = Depends(get_current_user), db: Session
 @router.post("/repos/{repo_id}/scans", status_code=201)
 def start_scan(repo_id: int, auto: bool = False, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     repo = access.get_repo(db, repo_id)
+    if db.scalar(select(Scan.id).where(Scan.repository_id == repo.id, Scan.status.in_([ScanStatus.queued.value, ScanStatus.running.value])).limit(1)) is not None:
+        raise HTTPException(409, "A scan is already running on this repository. Wait for it to finish.")
     if not is_admin(user):
         active = db.scalar(select(func.count()).select_from(Scan).where(
             Scan.requested_by_id == user.id, Scan.status.in_([ScanStatus.queued.value, ScanStatus.running.value])))
