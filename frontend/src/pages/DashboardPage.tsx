@@ -20,6 +20,13 @@ const STATUS: Record<string, { label: string; cls: string; dot: string }> = {
 
 const ONLINE = new Set(['ok', 'recovered'])
 const ATTENTION = new Set(['down', 'fixing', 'fixed', 'error'])
+// What kind of attention each status means, shown next to the site's name.
+const ATTENTION_TYPE: Record<string, { label: string; hint: string }> = {
+  down: { label: 'Site is down', hint: 'Nursing is checking what went wrong.' },
+  fixing: { label: 'Auto-fix in progress', hint: 'Nursing is working on it. You will be emailed at each step.' },
+  fixed: { label: 'Fix pushed', hint: 'Waiting for the site to come back.' },
+  error: { label: 'Needs you', hint: 'Nursing could not fix this by itself. Open Monitoring to see why.' },
+}
 
 function StatusPill({ status }: { status: string }) {
   const s = STATUS[status] ?? STATUS.pending
@@ -118,9 +125,15 @@ export default function DashboardPage() {
       {attention > 0 && (
         <div className="flex items-start gap-3 rounded-2xl bg-red-50 px-5 py-4 ring-1 ring-red-200 dark:bg-red-500/10 dark:ring-red-500/25">
           <svg viewBox="0 0 24 24" className="mt-0.5 h-5 w-5 shrink-0 text-red-500" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 9v4 M12 17h.01 M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>
-          <p className="text-sm text-red-800 dark:text-red-200">
-            <strong>{attention}</strong> {attention === 1 ? 'site needs' : 'sites need'} attention. Nursing is working on {attention === 1 ? 'it' : 'them'} - you will be emailed at each step.
-          </p>
+          <ul className="space-y-1 text-sm text-red-800 dark:text-red-200">
+            {sorted.filter((t) => ATTENTION.has(t.status)).map((t) => (
+              <li key={t.id}>
+                <strong>{t.name || t.url}</strong> needs your attention
+                <span className="mx-1.5 rounded-md bg-red-100 px-1.5 py-0.5 text-xs font-medium dark:bg-red-500/20">{ATTENTION_TYPE[t.status]?.label ?? 'Needs attention'}</span>
+                <span className="text-red-700/90 dark:text-red-300/90">{ATTENTION_TYPE[t.status]?.hint}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

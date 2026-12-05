@@ -22,6 +22,7 @@ GROQ_HISTORY_BUDGET_CHARS = 18_000
 GROQ_MAX_COMPLETION_TOKENS = 4_096
 GROQ_MAX_BAD_TOOL_CALLS = 3
 SHORT_WAIT_SECONDS = 90
+MAX_LIMIT_HITS = 3
 _TOO_LARGE = re.compile(r"Limit\s+(\d+),\s*Requested\s+(\d+)", re.IGNORECASE)
 _WAIT = re.compile(r"try again in\s+(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:([\d.]+)s)?", re.IGNORECASE)
 
@@ -144,6 +145,7 @@ def groq_call(agent: str, messages: list[dict], tools: list[dict] | None, log_fn
     chain = settings.groq_model_chain()
     refused: set[str] = set()
     shortened = False
+    limit_hits = 0
     while True:
         now = time.time()
         usable = [m for m in chain if _rest(key).get(m, 0) <= now and m not in refused]
@@ -190,6 +192,9 @@ def groq_call(agent: str, messages: list[dict], tools: list[dict] | None, log_fn
                 raise RequestTooLarge("This request is bigger than every Groq model's per-minute input limit.")
             _rest(key)[model] = time.time() + _wait_seconds(msg)
             log_fn(f"{model} hit its usage limit; resting it")
+            limit_hits += 1
+            if limit_hits >= MAX_LIMIT_HITS:  # never retry forever: hand over to Claude, or fail the scan clearly
+                raise AllModelsBusy(f"Groq keeps refusing requests: {model} is at its usage limit, first free again in about {int(_wait_seconds(msg) // 60) + 1} min.")
             continue
         except groq_mod.APIStatusError as e:
             if e.status_code == 413:

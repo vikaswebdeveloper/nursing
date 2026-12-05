@@ -233,6 +233,11 @@ def advance(db: Session, target: MaintenanceTarget) -> None:
     subs = list(db.scalars(select(Submission).join(Finding, Submission.finding_id == Finding.id)
                            .where(Finding.scan_id == scan.id).order_by(Submission.id.desc())))
     if not subs:
+        if scan.warning and not scan.findings:  # the AI could not finish (e.g. usage limit): say so now, do not wait
+            target.status = "error"
+            add_event(db, target, "error", f"The scan could not finish its analysis: {scan.warning} Check the AI usage limits, then use Check now to try again.", scan_id=scan.id, mail="needs_owner",
+                      mail_detail="The automatic scan could not finish because the AI was unavailable (a usage limit, most likely).")
+            return
         if scan.finished_at and _now() - scan.finished_at > NO_PR_WAIT:
             target.status = "error"
             add_event(db, target, "error", "The scan finished but no pull request was opened.", mail="needs_owner",

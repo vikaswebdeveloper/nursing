@@ -2,10 +2,10 @@
 // errors, runs the full auto chain (scan → fix → sandbox test → open a PR from the admin's own GitHub token). Each
 // target shows its status and a history of checks, fixes and opened pull requests with their commit links.
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api, safeHref, type MaintenanceDetail, type MaintenanceEvent, type MaintenanceTarget } from '../api'
+import { api, safeHref, type MaintenanceDetail, type MaintenanceEvent, type MaintenanceTarget, type Scan } from '../api'
 import { Button, Card, EmptyState, ErrorBox, Input, Label, ListSkeleton, Notice, PageHeader, Spinner } from '../components/ui'
 import Reveal from '../components/Reveal'
-import { formatDate } from '../format'
+import { formatDate, localLogTimes } from '../format'
 import { useLive } from '../live'
 
 const STATUS: Record<string, { label: string; cls: string }> = {
@@ -110,10 +110,107 @@ fetch("${endpoint}", {
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <div>
-      <div className="font-semibold text-slate-800 tabular-nums dark:text-slate-100">{value}</div>
-      <div className="text-slate-500 dark:text-slate-400">{label}</div>
+    <div className="rounded-xl bg-slate-50 px-4 py-3 ring-1 ring-slate-200/70 dark:bg-slate-800/50 dark:ring-slate-700/70">
+      <div className="text-lg font-semibold text-slate-800 tabular-nums dark:text-slate-100">{value}</div>
+      <div className="text-xs text-slate-500 dark:text-slate-400">{label}</div>
     </div>
+  )
+}
+
+type StepState = 'done' | 'active' | 'todo' | 'stopped'
+
+// The steps of one incident, worked out from the site's history and the fix scan's log, so the whole process is
+// visible while it runs: detected -> diagnosed -> reading the code -> fix written -> pull request -> checks -> merged -> recovered.
+function buildSteps(events: MaintenanceEvent[], scan: Scan | null): { steps: { label: string; detail: string; state: StepState }[]; stop: MaintenanceEvent | null } {
+  const chrono = [...events].sort((a, b) => a.id - b.id)
+  const lastRecovered = chrono.map((e) => e.kind).lastIndexOf('recovered')
+  const inc = chrono.slice(lastRecovered + 1)
+  const has = (k: MaintenanceEvent['kind']) => inc.find((e) => e.kind === k)
+  const stop = [...inc].reverse().find((e) => ['error', 'throttled', 'awaiting_owner', 'held_for_review', 'preview_failed', 'rolled_back', 'rollback_failed'].includes(e.kind)) ?? null
+  const log = scan?.log ?? ''
+  const fixReady = /Auto: (fix and tests ready|opened)/.test(log) || !!has('pr_opened')
+  const scanDone = scan?.status === 'completed'
+  const scanFailed = scan?.status === 'failed'
+  const raw: { label: string; detail: string; done: boolean }[] = [
+    { label: 'Problem detected', detail: has('check_failed')?.message ?? 'Waiting for a failed check or an error log.', done: !!has('check_failed') },
+    { label: 'Diagnosed', detail: has('fix_started')?.message.replace(/\s*\[sig:\w+\]/, '') ?? has('diagnosed')?.message ?? 'Working out whether code can fix it.', done: !!has('fix_started') || !!has('diagnosed') },
+    { label: 'Reading the code', detail: scanFailed ? `The scan failed: ${scan?.error ?? ''}` : scanDone ? `Scan finished: ${scan?.findings.length ?? 0} finding(s).` : scan ? 'The AI agents are reading the repository for the cause.' : 'Not started.', done: scanDone },
+    { label: 'Fix written and tested', detail: fixReady ? 'A fix and regression tests are ready.' : 'Writing the smallest fix and tests for it.', done: fixReady },
+    { label: 'Pull request opened', detail: has('pr_opened')?.message ?? 'Opens from your GitHub account once the fix is ready.', done: !!has('pr_opened') },
+    { label: 'Safety checks', detail: has('preview_ok')?.message ?? has('held_for_review')?.message ?? has('preview_failed')?.message ?? 'Sensitive-change check and preview deployment check.', done: !!has('preview_ok') || !!has('merged') },
+    { label: 'Merged and deploying', detail: has('merged')?.message ?? 'Merged automatically once checks pass (auto-merge on, your own repo).', done: !!has('merged') },
+    { label: 'Site recovered', detail: 'The next healthy check closes the incident.', done: false },
+  ]
+  let activeSet = false
+  const steps = raw.map((s) => {
+    if (s.done) return { label: s.label, detail: s.detail, state: 'done' as StepState }
+    if (!activeSet) {
+      activeSet = true
+      return { label: s.label, detail: s.detail, state: (stop || scanFailed ? 'stopped' : 'active') as StepState }
+    }
+    return { label: s.label, detail: s.detail, state: 'todo' as StepState }
+  })
+  return { steps, stop }
+}
+
+function IncidentProgress({ target }: { target: MaintenanceTarget }) {
+  const [detail, setDetail] = useState<MaintenanceDetail | null>(null)
+  const [scan, setScan] = useState<Scan | null>(null)
+  const load = useCallback(() => {
+    api.getMaintenance(target.id).then((d) => {
+      setDetail(d)
+      const fix = d.events.find((e) => e.kind === 'fix_started' && e.scan_id)
+      if (fix?.scan_id) api.getScan(fix.scan_id).then(setScan).catch(() => {})
+    }).catch(() => {})
+  }, [target.id])
+  useEffect(load, [load])
+  useLive(['maintenance', `maintenance:${target.id}`, 'scans', 'submissions'], load)
+  if (!detail) return <Spinner />
+  const { steps, stop } = buildSteps(detail.events, scan)
+  const logLines = scan?.log ? localLogTimes(scan.log, scan.created_at).trim().split('\n').slice(-8).join('\n') : ''
+  const dot: Record<StepState, string> = {
+    done: 'bg-emerald-500 text-white', active: 'bg-teal-500 text-white animate-pulse', stopped: 'bg-amber-500 text-white', todo: 'bg-slate-200 text-slate-500 dark:bg-slate-700 dark:text-slate-400',
+  }
+  return (
+    <div className="space-y-4">
+      <ol className="space-y-3">
+        {steps.map((s, i) => (
+          <li key={s.label} className="flex gap-3">
+            <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${dot[s.state]}`}>{s.state === 'done' ? '✓' : s.state === 'stopped' ? '!' : i + 1}</span>
+            <div className="min-w-0">
+              <div className={`text-sm font-medium ${s.state === 'todo' ? 'text-slate-400 dark:text-slate-500' : 'text-slate-900 dark:text-slate-100'}`}>{s.label}</div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">{s.detail}</div>
+            </div>
+          </li>
+        ))}
+      </ol>
+      {stop && (
+        <div className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-500/25">
+          <strong>Stopped:</strong> {stop.message}
+        </div>
+      )}
+      {logLines && (
+        <div>
+          <div className="mb-1 flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+            <span>What the agents are doing right now</span>
+            {scan && <a href={`/scans/${scan.id}`} className="text-teal-600 hover:underline dark:text-teal-400">Full scan log →</a>}
+          </div>
+          <pre className="scroll-dark max-h-44 overflow-auto whitespace-pre-wrap rounded-xl bg-slate-100 p-3 text-xs text-slate-700 dark:bg-slate-900 dark:text-slate-300">{logLines}</pre>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Setting({ label, hint, checked, disabled, onChange }: { label: string; hint: string; checked: boolean; disabled: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex cursor-pointer items-start gap-2.5 rounded-xl px-3 py-2.5 ring-1 ring-slate-200 transition hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800/50">
+      <input type="checkbox" className="mt-0.5" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        <span className="block text-sm font-medium text-slate-800 dark:text-slate-100">{label}</span>
+        <span className="block text-xs text-slate-500 dark:text-slate-400">{hint}</span>
+      </span>
+    </label>
   )
 }
 
@@ -122,59 +219,62 @@ function TargetCard({ target, onChange }: { target: MaintenanceTarget; onChange:
   const [logs, setLogs] = useState(false)
   const [busy, setBusy] = useState(false)
   const s = STATUS[target.status] ?? STATUS.pending
+  const active = ['down', 'fixing', 'fixed', 'error'].includes(target.status)
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true)
     try { await fn() } finally { setBusy(false); onChange() }
   }
+  const set = (patch: Parameters<typeof api.updateMaintenance>[1]) => act(() => api.updateMaintenance(target.id, patch))
   return (
-    <Card className="p-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${s.cls}`}>{target.status === 'fixing' ? <span className="inline-flex items-center gap-1"><Spinner /> {s.label}</span> : s.label}</span>
-            <span className="min-w-0 truncate font-semibold text-slate-900 dark:text-white">{target.name || target.url}</span>
+    <Card className="space-y-6 p-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 space-y-1.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <h3 className="min-w-0 truncate text-lg font-semibold text-slate-900 dark:text-white">{target.name || target.url}</h3>
+            <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${s.cls}`}>{target.status === 'fixing' ? <span className="inline-flex items-center gap-1.5"><Spinner /> {s.label}</span> : s.label}</span>
           </div>
-          <div className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">
-            <a href={safeHref(target.url)} target="_blank" rel="noreferrer" className="hover:underline">{target.url} ↗</a>
-            {' · '}{target.repo_url}
-            {' · every '}{target.interval_minutes} min
-            {target.last_check_at && ` · checked ${formatDate(target.last_check_at)}`}
+          <a href={safeHref(target.url)} target="_blank" rel="noreferrer" className="block truncate text-sm text-slate-600 hover:underline dark:text-slate-300">{target.url} ↗</a>
+          <div className="truncate text-xs text-slate-500 dark:text-slate-400">
+            {target.repo_url} · checked every {target.interval_minutes} min{target.last_check_at && ` · last check ${formatDate(target.last_check_at)}`}
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
-            <input type="checkbox" checked={target.enabled} disabled={busy} onChange={(e) => act(() => api.updateMaintenance(target.id, { enabled: e.target.checked }))} />
-            Watching
-          </label>
-          <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300" title="Merge the fix PR automatically once its checks pass">
-            <input type="checkbox" checked={target.auto_merge} disabled={busy} onChange={(e) => act(() => api.updateMaintenance(target.id, { auto_merge: e.target.checked }))} />
-            Auto-merge
-          </label>
-          <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300" title="Health-check the PR's preview deployment before merging">
-            <input type="checkbox" checked={target.verify_preview} disabled={busy} onChange={(e) => act(() => api.updateMaintenance(target.id, { verify_preview: e.target.checked }))} />
-            Verify preview
-          </label>
-          <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300" title="If a merged fix doesn't bring the site back, revert it automatically (your own repos only)">
-            <input type="checkbox" checked={target.rollback_on_failure} disabled={busy} onChange={(e) => act(() => api.updateMaintenance(target.id, { rollback_on_failure: e.target.checked }))} />
-            Auto-rollback
-          </label>
           <Button variant="secondary" disabled={busy} onClick={() => act(() => api.checkMaintenance(target.id))}>Check now</Button>
-          <Button variant="secondary" onClick={() => setLogs(!logs)}>{logs ? 'Hide logs' : 'Send logs'}</Button>
+          <Button variant="secondary" onClick={() => setLogs(!logs)}>{logs ? 'Hide log setup' : 'Send logs'}</Button>
           <Button variant="secondary" onClick={() => setOpen(!open)}>{open ? 'Hide history' : `History (${target.event_count})`}</Button>
           <button type="button" disabled={busy} onClick={() => { if (confirm(`Stop watching ${target.name || target.url}?`)) act(() => api.deleteMaintenance(target.id)) }} className="rounded-md bg-red-50 px-2.5 py-1.5 text-sm font-medium text-red-600 ring-1 ring-red-200 transition hover:bg-red-100 dark:bg-red-500/10 dark:text-red-400 dark:ring-red-500/30 dark:hover:bg-red-500/20">
             Delete
           </button>
         </div>
       </div>
-      <div className="mt-3 flex flex-wrap gap-4 border-t border-slate-100 pt-3 text-xs dark:border-slate-800">
+
+      {active && (
+        <section className="rounded-2xl bg-white p-5 ring-1 ring-slate-200 dark:bg-slate-900/40 dark:ring-slate-700">
+          <h4 className="mb-4 text-sm font-semibold text-slate-900 dark:text-white">What is happening now</h4>
+          <IncidentProgress target={target} />
+        </section>
+      )}
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         <Metric label="Uptime" value={target.uptime_pct === null ? '-' : `${target.uptime_pct}%`} />
         <Metric label="Incidents" value={String(target.incidents)} />
         <Metric label="Fixes merged" value={String(target.fixes_merged)} />
         <Metric label="Rollbacks" value={String(target.rollbacks)} />
         <Metric label="Avg recovery" value={target.mttr_minutes === null ? '-' : `${target.mttr_minutes} min`} />
       </div>
-      {logs && <div className="mt-3 border-t border-slate-200 pt-3 dark:border-slate-700"><LogsSetup target={target} /></div>}
-      {open && <div className="mt-3 border-t border-slate-200 pt-3 dark:border-slate-700"><History target={target} /></div>}
+
+      <div>
+        <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Settings</h4>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Setting label="Watching" hint="Run health checks on this site." checked={target.enabled} disabled={busy} onChange={(v) => set({ enabled: v })} />
+          <Setting label="Auto-merge" hint="Merge the fix pull request once its checks pass." checked={target.auto_merge} disabled={busy} onChange={(v) => set({ auto_merge: v })} />
+          <Setting label="Verify preview" hint="Health-check the preview deployment before merging." checked={target.verify_preview} disabled={busy} onChange={(v) => set({ verify_preview: v })} />
+          <Setting label="Auto-rollback" hint="Revert a merged fix that does not bring the site back." checked={target.rollback_on_failure} disabled={busy} onChange={(v) => set({ rollback_on_failure: v })} />
+        </div>
+      </div>
+
+      {logs && <div className="border-t border-slate-200 pt-5 dark:border-slate-700"><LogsSetup target={target} /></div>}
+      {open && <div className="border-t border-slate-200 pt-5 dark:border-slate-700"><h4 className="mb-3 text-sm font-semibold text-slate-900 dark:text-white">History</h4><History target={target} /></div>}
     </Card>
   )
 }
@@ -271,7 +371,7 @@ export default function MaintenancePage() {
       {targets === null ? <ListSkeleton rows={2} /> : targets.length === 0 ? (
         <Card><EmptyState>No sites watched yet. Add one above to start automatic maintenance.</EmptyState></Card>
       ) : (
-        <ul className="space-y-3">
+        <ul className="space-y-5">
           {targets.map((t, i) => (<Reveal as="li" key={t.id} delay={Math.min(i, 6) * 70}><TargetCard target={t} onChange={load} /></Reveal>))}
         </ul>
       )}
