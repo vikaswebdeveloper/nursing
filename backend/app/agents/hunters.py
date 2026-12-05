@@ -42,15 +42,15 @@ def hunt(role: str, ws: Workspace, priority: list[str], leads: list[str], focus:
         return "Recorded."
 
     tools = read_tools(ws) + [llm.Tool("report_finding", "Report one distinct problem.", _REPORT_PARAMS, report)]
-    brief = "Priority files (riskiest first):\n" + "\n".join(priority[:30])
+    brief = "Priority files (riskiest first):\n" + "\n".join(priority[:(12 if focus else 30)])
     if leads:
         brief += "\n\nScanner leads (unverified, check them):\n" + "\n".join(leads)
     if focus:
-        brief = ("A live site just failed. Look FIRST at the code on the failing path. Error log:\n" + focus[:4000]
+        brief = ("A live site just failed. Look FIRST at the code on the failing path. Error log:\n" + focus[:1500]
                  + "\n\n" + brief)
     try:
-        llm.run_agent(name, system, brief, tools, lambda m: log(f"{name}: {m}"))
+        llm.run_agent(name, system, brief, tools, (lambda m: log(m)) if focus else (lambda m: log(f"{name}: {m}")))
         return found, False
     except llm.LLMError as e:
-        log(f"{name} could not finish: {e}")
+        log(f"The analysis could not finish: {e}" if focus else f"{name} could not finish: {e}")
         return found, True

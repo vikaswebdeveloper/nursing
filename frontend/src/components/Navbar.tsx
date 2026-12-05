@@ -121,7 +121,8 @@ export default function Navbar() {
     let raf = 0
     const onScroll = () => {
       cancelAnimationFrame(raf)
-      raf = requestAnimationFrame(() => setScrolled(window.scrollY > 8))
+      // Hysteresis: compact past 48px, expand again only near the top, so it never flickers at the threshold.
+      raf = requestAnimationFrame(() => setScrolled((was) => (was ? window.scrollY > 6 : window.scrollY > 48)))
     }
     window.addEventListener('scroll', onScroll, { passive: true })
     onScroll()
@@ -154,7 +155,7 @@ export default function Navbar() {
   )
 
   return (
-    <header className={`sticky top-0 z-40 px-4 print:hidden transition-all duration-300 ${scrolled ? 'pt-1.5' : 'pt-4'}`}>
+    <header className={`sticky top-0 z-40 h-[4.75rem] px-4 print:hidden transition-[padding] duration-300 ${scrolled ? 'pt-1.5' : 'pt-4'}`}>
       {/* Floating bar: detached from the top edge, rounded, glassy, with a soft shadow.
           On scroll it shrinks - narrower, tighter padding, a lifted shadow. */}
       <div

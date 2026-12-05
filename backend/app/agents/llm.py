@@ -17,12 +17,12 @@ log = logging.getLogger(__name__)
 
 _FALLBACK_MODELS = ("claude-opus-5-5", "claude-opus-5", "claude-fable-5-2", "claude-fable-5-1", "claude-sonnet-5-5")
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
-GROQ_MAX_TOOL_RESULT_CHARS = 6_000
-GROQ_HISTORY_BUDGET_CHARS = 18_000
-GROQ_MAX_COMPLETION_TOKENS = 4_096
+GROQ_MAX_TOOL_RESULT_CHARS = 3_000   # free tier: about 8k tokens per minute, so keep every request small
+GROQ_HISTORY_BUDGET_CHARS = 10_000
+GROQ_MAX_COMPLETION_TOKENS = 2_048
 GROQ_MAX_BAD_TOOL_CALLS = 3
 SHORT_WAIT_SECONDS = 90
-MAX_LIMIT_HITS = 3
+MAX_LIMIT_HITS = 6
 _TOO_LARGE = re.compile(r"Limit\s+(\d+),\s*Requested\s+(\d+)", re.IGNORECASE)
 _WAIT = re.compile(r"try again in\s+(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:([\d.]+)s)?", re.IGNORECASE)
 
@@ -32,6 +32,10 @@ class LLMError(Exception):
 
 
 class AllModelsBusy(LLMError):
+    pass
+
+
+class BadKey(LLMError):
     pass
 
 
@@ -137,11 +141,25 @@ def _shorten(messages: list[dict], limit_tokens: int) -> bool:
 
 def groq_call(agent: str, messages: list[dict], tools: list[dict] | None, log_fn: Callable[[str], None],
               can_shorten: bool = True, json_mode: bool = False):
-    """One Groq chat completion through the model chain. Raises AllModelsBusy / RequestTooLarge."""
+    """One Groq chat completion. Uses the agent's own key; if that key is rejected or out of quota, the default
+    GROQ_API_KEY takes over. Raises AllModelsBusy / RequestTooLarge / BadKey."""
+    keys = list(dict.fromkeys(k for k in (settings.groq_key_for(agent), settings.groq_api_key) if k))
+    if not keys:
+        raise BadKey("No Groq key is set for this agent and there is no default GROQ_API_KEY.")
+    for i, key in enumerate(keys):
+        try:
+            return _groq_call(key, agent, messages, tools, log_fn, can_shorten, json_mode)
+        except (BadKey, AllModelsBusy) as e:
+            if i == len(keys) - 1:
+                raise
+            log_fn(f"{'the agent key was rejected' if isinstance(e, BadKey) else 'the agent key is at its limit'}; trying the default key")
+
+
+def _groq_call(key: str, agent: str, messages: list[dict], tools: list[dict] | None, log_fn: Callable[[str], None],
+               can_shorten: bool = True, json_mode: bool = False):
     import groq as groq_mod
 
     global _chars_per_token
-    key = settings.groq_key_for(agent)
     chain = settings.groq_model_chain()
     refused: set[str] = set()
     shortened = False
@@ -190,17 +208,22 @@ def groq_call(agent: str, messages: list[dict], tools: list[dict] | None, log_fn
                     shortened = True
                     continue
                 raise RequestTooLarge("This request is bigger than every Groq model's per-minute input limit.")
-            _rest(key)[model] = time.time() + _wait_seconds(msg)
-            log_fn(f"{model} hit its usage limit; resting it")
+            wait = _wait_seconds(msg)
+            _rest(key)[model] = time.time() + wait
             limit_hits += 1
-            if limit_hits >= MAX_LIMIT_HITS:  # never retry forever: hand over to Claude, or fail the scan clearly
-                raise AllModelsBusy(f"Groq keeps refusing requests: {model} is at its usage limit, first free again in about {int(_wait_seconds(msg) // 60) + 1} min.")
-            continue
+            if wait <= SHORT_WAIT_SECONDS and limit_hits < MAX_LIMIT_HITS:
+                log_fn(f"The per-minute limit was reached; waiting about {int(wait) + 1}s")
+                continue
+            log_fn(f"{model} is at its usage limit")
+            # never retry forever: hand over to Claude (or the default key), or fail the scan clearly
+            raise AllModelsBusy(f"Groq keeps refusing requests: {model} is at its usage limit, first free again in about {int(_wait_seconds(msg) // 60) + 1} min.")
         except groq_mod.APIStatusError as e:
             if e.status_code == 413:
                 _limits(key)[model] = max(1000, int(est * 0.8))
                 refused.add(model)
                 continue
+            if e.status_code in (401, 403):
+                raise BadKey(f"Groq rejected the API key ({e.status_code}).")
             if e.status_code in (404, 400) and "decommission" in str(e).lower():
                 chain = [c for c in chain if c != model]
                 if not chain:

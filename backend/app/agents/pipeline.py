@@ -108,13 +108,13 @@ def run_scan(scan_id: int, resume: bool = False) -> None:
                 found, leads = scanners.scan(ws.root, logf)
                 roles = ("bug", "security")
             for role in roles:
-                logf(f"{hunters.ROLES[role][0]} is reading the code...")
+                logf("Reading the code on the failing path..." if focus else f"{hunters.ROLES[role][0]} is reading the code...")
                 res, inc = hunters.hunt(role, ws, priority, leads, focus, logf)
                 found += res
                 incomplete = incomplete or inc
             if focus and incomplete and not found:
-                raise WorkspaceError("The Bug Hunter could not run, so the cause of the error was not found. "
-                                     "Check its Groq key and usage limit (see the log above), then use Check now.")
+                raise WorkspaceError("The analysis could not run, so the cause of the error was not found. "
+                                     "Check the Groq keys and usage limit (see the log above), then use Check now.")
             candidates = dedupe(found)
             confirmed, upto = [], 0
             _checkpoint(scan_id, candidates, confirmed, upto)

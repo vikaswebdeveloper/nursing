@@ -83,7 +83,6 @@ def scan(root: Path, log) -> tuple[list[CandidateFinding], list[str]]:
     for name, fn, is_lead in (("Semgrep", run_semgrep, True), ("Gitleaks", run_gitleaks, False), ("OSV-Scanner", run_osv, False)):
         exe = {"Semgrep": "semgrep", "Gitleaks": "gitleaks", "OSV-Scanner": "osv-scanner"}[name]
         if not shutil.which(exe):
-            log(f"{name} is not installed; skipped.")
             continue
         try:
             res = fn(root)
